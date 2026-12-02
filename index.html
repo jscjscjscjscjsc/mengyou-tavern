@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#15100b" />
+    <title>炉石萌友小酒馆</title>
+    <style>
+      /* 兜底：JS 没跑起来时也不能是一片白，要让用户看到原因 */
+      html, body { margin: 0; background: #0e0905; color: #e8dcc0; }
+      #boot-fallback {
+        display: flex; min-height: 100vh; flex-direction: column;
+        align-items: center; justify-content: center; gap: 14px;
+        font: 14px/1.7 "Microsoft YaHei", system-ui, sans-serif;
+        text-align: center; padding: 24px; box-sizing: border-box;
+      }
+      #boot-fallback .t { font-size: 16px; color: #d4a94f; letter-spacing: .1em; }
+      #boot-fallback .d { color: #8b8175; font-size: 13px; max-width: 460px; }
+      #boot-fallback code { color: #b9a888; }
+    </style>
+    <script type="module" crossorigin src="./assets/index-CZs2_fq0.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-C6U_Z92X.css">
+  </head>
+  <body>
+    <div id="app"></div>
+
+    <!--
+      启动兜底提示。
+      正常情况下 Vue 挂载后由 main.ts 移除；若 6 秒后 #app 仍是空的，
+      就把"白屏"变成一句能定位的话（含构建号），避免用户只看到一片白。
+    -->
+    <div id="boot-fallback">
+      <div class="t">炉石萌友小酒馆</div>
+      <div class="d" id="boot-msg">正在加载…</div>
+    </div>
+    <script>
+      window.__BOOT_T0__ = Date.now();
+      // 注意：真正的诊断由 main.ts 负责（8 秒卡住检测 + 错误上报）。
+      // 这里只在「main.ts 根本没跑起来」时兜底，所以延后到 12 秒且不覆盖已上报的内容。
+      setTimeout(function () {
+        if (window.__BOOT_REPORTED__) return;
+        var app = document.getElementById('app');
+        var box = document.getElementById('boot-fallback');
+        var msg = document.getElementById('boot-msg');
+        if (!box || !msg) return;
+        if (app && app.childElementCount > 0) return; // 已正常挂载
+        msg.innerHTML =
+          '页面脚本根本没有启动。<br /><br />' +
+          '① 先按 <b>Ctrl + Shift + R</b> 强制刷新（大概率是浏览器用了旧缓存）。<br />' +
+          '② 确认地址是 <b>' + location.host + '</b>。<br />' +
+          '③ 还不行请把下面这行发给我：<br /><code>' +
+          'host=' + location.host +
+          ' · module=' + ([].slice.call(document.scripts).some(function (s) { return s.type === 'module'; }) ? 'tag-ok' : 'no-tag') +
+          ' · ua=' + navigator.userAgent.slice(-40) +
+          '</code>';
+      }, 12000);
+    </script>
+  </body>
+</html>

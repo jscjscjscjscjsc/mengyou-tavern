@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>大模型的下一个问题：它怎么「动手」？· 三步循环图解</title>
+<style>
+  :root{
+    --bg:#080b14; --bg2:#0c1120; --surface:#111828;
+    --line:rgba(255,255,255,.09); --line2:rgba(255,255,255,.18);
+    --text:#e8eefb; --muted:#96a6bf; --dim:#6a7992;
+    --think:#a78bfa;      /* 想 */
+    --act:#61dafb;        /* 做 */
+    --obs:#4ade80;        /* 看 */
+    --you:#f5b942;        /* 你 */
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);
+    line-height:1.85;-webkit-font-smoothing:antialiased;font-size:16px;
+    background-image:
+      radial-gradient(800px 420px at 15% -6%, rgba(167,139,250,.10), transparent 62%),
+      radial-gradient(760px 420px at 85% 2%, rgba(97,218,251,.09), transparent 62%);
+    background-attachment:fixed;
+  }
+  .wrap{max-width:880px;margin:0 auto;padding:0 22px}
+  section{padding:46px 0;border-top:1px solid var(--line)}
+  section:first-of-type{border-top:0}
+
+  .kicker{font-size:.72rem;letter-spacing:.26em;color:var(--dim);text-transform:uppercase}
+  h1{font-size:clamp(1.6rem,4.6vw,2.5rem);line-height:1.3;margin:.5rem 0 0;letter-spacing:-.01em}
+  h1 em{font-style:normal;color:var(--act)}
+  h2{font-size:clamp(1.2rem,3.2vw,1.55rem);margin:0 0 .3rem;line-height:1.4}
+  h3{font-size:1rem;margin:1.7rem 0 .5rem}
+  p{margin:.7rem 0;color:#c8d4e6;font-size:1rem}
+  .lead{font-size:1.05rem;color:var(--muted)}
+  strong{color:#fff;font-weight:600}
+  code{font-family:var(--mono);font-size:.86em;background:rgba(255,255,255,.08);
+    border:1px solid var(--line);border-radius:.28rem;padding:.04em .34em;color:#c9e8ff}
+
+  .num{display:inline-flex;height:1.5rem;width:1.5rem;align-items:center;justify-content:center;
+    border-radius:999px;font-size:.75rem;font-weight:700;margin-right:.5rem;vertical-align:.1em}
+
+  .hero{padding:66px 0 34px;text-align:center}
+  .hero .lead{max-width:620px;margin:1rem auto 0}
+  .chips{margin-top:1.4rem;display:flex;gap:.45rem;justify-content:center;flex-wrap:wrap}
+  .chip{font-size:.72rem;border:1px solid var(--line2);border-radius:999px;padding:.2rem .68rem;color:var(--muted)}
+
+  .card{background:linear-gradient(180deg,var(--surface),var(--bg2));border:1px solid var(--line);
+    border-radius:.9rem;padding:1.05rem 1.15rem;margin:.8rem 0}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:.7rem}
+  @media(max-width:760px){.grid3{grid-template-columns:1fr}}
+
+  .fig{margin:1.1rem 0;background:rgba(255,255,255,.022);border:1px solid var(--line);
+    border-radius:.9rem;padding:1rem .8rem}
+  .fig svg{display:block;width:100%;height:auto}
+  .cap{margin-top:.55rem;text-align:center;font-size:.78rem;color:var(--dim)}
+
+  .note{border-left:3px solid var(--act);background:rgba(97,218,251,.09);
+    border-radius:0 .5rem .5rem 0;padding:.7rem .95rem;margin:1rem 0;font-size:.94rem;color:#bcd7e8}
+  .note--v{border-color:var(--think);background:rgba(167,139,250,.1);color:#d7cbf5}
+  .note--g{border-color:var(--obs);background:rgba(74,222,128,.09);color:#c3ecd3}
+
+  /* ── 对话演示 ── */
+  .chat{border:1px solid var(--line2);border-radius:1rem;overflow:hidden;background:#070a12;margin:1rem 0}
+  .chat__hd{display:flex;align-items:center;justify-content:space-between;gap:.6rem;
+    padding:.55rem .9rem;border-bottom:1px solid var(--line);background:rgba(255,255,255,.035)}
+  .chat__t{font-size:.8rem;color:var(--muted)}
+  .chat__step{font-family:var(--mono);font-size:.7rem;color:var(--dim)}
+  .chat__bd{padding:.7rem .8rem;display:flex;flex-direction:column;gap:.55rem}
+  /* 未出现的行不占位：否则一开始是个大空框，看着像坏了 */
+  .line{display:none;grid-template-columns:auto 1fr;gap:.6rem;align-items:flex-start}
+  .line.on{display:grid;animation:pop .3s ease both}
+  @keyframes pop{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
+  .who{font-size:.7rem;white-space:nowrap;border-radius:999px;padding:.1rem .5rem;
+    border:1px solid;font-family:var(--mono);margin-top:.14rem}
+  .who--you{color:var(--you);border-color:rgba(245,185,66,.5);background:rgba(245,185,66,.1)}
+  .who--think{color:var(--think);border-color:rgba(167,139,250,.5);background:rgba(167,139,250,.12)}
+  .who--act{color:var(--act);border-color:rgba(97,218,251,.5);background:rgba(97,218,251,.1)}
+  .who--obs{color:var(--obs);border-color:rgba(74,222,128,.5);background:rgba(74,222,128,.1)}
+  .msg{font-size:.94rem;line-height:1.7;color:#d7e2f2}
+  .msg code{font-size:.85em}
+  .ctrl{display:flex;gap:.45rem;flex-wrap:wrap;margin-top:.3rem;align-items:center}
+  .btn{cursor:pointer;font-family:var(--sans);font-size:.85rem;border-radius:.5rem;
+    border:1px solid var(--line2);background:rgba(255,255,255,.06);color:var(--text);
+    padding:.4rem .95rem;transition:.18s}
+  .btn:hover{background:rgba(255,255,255,.13);border-color:rgba(255,255,255,.3)}
+  .btn--go{border-color:rgba(97,218,251,.55);background:rgba(97,218,251,.14);color:#a9e7ff}
+  .btn--go:hover{background:rgba(97,218,251,.26)}
+  .ctrl__tip{font-size:.76rem;color:var(--dim);margin-left:auto}
+
+  /* ── 对照 ── */
+  .vs{display:grid;grid-template-columns:1fr 1fr;gap:.7rem;margin:1rem 0}
+  @media(max-width:700px){.vs{grid-template-columns:1fr}}
+  .vs__col{border:1px solid var(--line);border-radius:.8rem;padding:.9rem;background:rgba(255,255,255,.022)}
+  .vs__t{font-size:.86rem;font-weight:600;margin-bottom:.35rem}
+  .vs__d{font-size:.86rem;color:var(--muted);line-height:1.7}
+
+  .myth{display:grid;grid-template-columns:24px 1fr;gap:.6rem;border:1px solid var(--line);
+    border-radius:.7rem;padding:.7rem .9rem;margin-bottom:.5rem;background:rgba(255,255,255,.02)}
+  .myth__i{color:#f87171;font-weight:800}
+  .myth__t{font-size:.94rem}
+  .myth__d{font-size:.87rem;color:var(--muted);margin-top:.15rem}
+
+  table{width:100%;border-collapse:collapse;font-size:.9rem;margin:1rem 0}
+  th,td{border-bottom:1px solid var(--line);padding:.55rem .5rem;text-align:left;vertical-align:top}
+  th{font-size:.74rem;color:var(--dim);letter-spacing:.06em;text-transform:uppercase;font-weight:600}
+  td:first-child{white-space:nowrap;color:#e3ecf9}
+
+  footer{padding:40px 0 64px;text-align:center;color:var(--dim);font-size:.8rem;border-top:1px solid var(--line)}
+
+  /* SVG */
+  .s-node{fill:#131a2b;stroke:rgba(255,255,255,.2);stroke-width:1.5}
+  .s-think{fill:rgba(167,139,250,.14);stroke:#a78bfa;stroke-width:1.6}
+  .s-act{fill:rgba(97,218,251,.13);stroke:#61dafb;stroke-width:1.6}
+  .s-obs{fill:rgba(74,222,128,.13);stroke:#4ade80;stroke-width:1.6}
+  .s-you{fill:rgba(245,185,66,.13);stroke:#f5b942;stroke-width:1.6}
+  .s-t{fill:#e8eefb;font-size:14px;font-family:var(--sans)}
+  .s-t2{fill:#96a6bf;font-size:12px;font-family:var(--sans)}
+  .s-tm{fill:#96a6bf;font-size:11px;font-family:var(--mono)}
+  .s-line{stroke:rgba(255,255,255,.28);stroke-width:1.5;fill:none}
+  .s-line-a{stroke:rgba(97,218,251,.6);stroke-width:1.6;fill:none}
+  .dash{stroke-dasharray:6 5;animation:flow 1.8s linear infinite}
+  @keyframes flow{to{stroke-dashoffset:-22}}
+  .blink{animation:bl 2s ease-in-out infinite}
+  @keyframes bl{0%,100%{opacity:1}50%{opacity:.4}}
+</style>
+</head>
+<body>
+
+<header class="hero wrap">
+  <div class="kicker">接上一课：大模型是什么</div>
+  <h1>大模型会「接话」<br/>但它不会<em>动手</em></h1>
+  <p class="lead">
+    上一步你已经知道：大模型是一个不停猜下一个字的程序。<br/>
+    那它怎么才能真的帮你查天气、查战绩、发消息？<br/>
+    答案只有一个：<strong>给它工具，然后让它转圈。</strong>
+  </p>
+  <div class="chips">
+    <span class="chip">只讲一个循环</span>
+    <span class="chip">不需要写代码</span>
+    <span class="chip">看完能讲给别人听</span>
+  </div>
+</header>
+
+<main class="wrap">
+
+<!-- 1 -->
+<section>
+  <div class="kicker">01 · 先确认起点</div>
+  <h2>你手里已经有的那个东西</h2>
+  <p>大模型做的事情只有一件：<strong>给它一段文字，它猜出接下来最合理的文字。</strong></p>
+  <p>聊天、翻译、写代码、总结，都是这一件事的不同外衣。</p>
+
+  <div class="fig">
+    <svg viewBox="0 0 760 170" role="img" aria-label="大模型接话的基本原理">
+      <rect x="20" y="52" width="200" height="66" rx="10" class="s-you"/>
+      <text x="120" y="80" text-anchor="middle" class="s-t">你说的那句话</text>
+      <text x="120" y="100" text-anchor="middle" class="s-tm">"今天天气…"</text>
+
+      <path d="M224 85 H300" class="s-line-a" marker-end="url(#a1)"/>
+      <defs>
+        <marker id="a1" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+          <path d="M0 0 L10 5 L0 10 z" fill="rgba(97,218,251,.8)"/>
+        </marker>
+      </defs>
+
+      <rect x="300" y="40" width="170" height="90" rx="12" class="s-node"/>
+      <text x="385" y="76" text-anchor="middle" class="s-t">大模型</text>
+      <text x="385" y="98" text-anchor="middle" class="s-tm">猜下一个字</text>
+      <text x="385" y="116" text-anchor="middle" class="s-tm">一个字一个字往外蹦</text>
+
+      <path d="M474 85 H550" class="s-line-a" marker-end="url(#a1)"/>
+
+      <rect x="550" y="52" width="190" height="66" rx="10" class="s-think"/>
+      <text x="645" y="80" text-anchor="middle" class="s-t">它接的话</text>
+      <text x="645" y="100" text-anchor="middle" class="s-tm">"…大概二十度吧"</text>
+    </svg>
+    <div class="cap">它只输出文字。仅此而已。</div>
+  </div>
+</section>
+
+<!-- 2 -->
+<section>
+  <div class="kicker">02 · 问题来了</div>
+  <h2>有三件事，它天生做不到</h2>
+  <p>不是它笨，是它的构造决定的——它只能在「已有文字」里找规律。</p>
+
+  <div class="grid3">
+    <div class="card" style="border-color:rgba(248,113,113,.3)">
+      <div style="font-size:.76rem;color:#f87171;font-family:var(--mono)">够不着 ①</div>
+      <div style="font-weight:600;margin:.2rem 0">不知道「现在」</div>
+      <div style="font-size:.88rem;color:var(--muted)">
+        它的知识停在训练那一天。今天几号、现在几点、外面下不下雨，它不知道。
+      </div>
+    </div>
+    <div class="card" style="border-color:rgba(248,113,113,.3)">
+      <div style="font-size:.76rem;color:#f87171;font-family:var(--mono)">够不着 ②</div>
+      <div style="font-weight:600;margin:.2rem 0">算不准</div>
+      <div style="font-size:.88rem;color:var(--muted)">
+        它算数是「猜」出来的，不是真算。位数一多就容易错。
+      </div>
+    </div>
+    <div class="card" style="border-color:rgba(248,113,113,.3)">
+      <div style="font-size:.76rem;color:#f87171;font-family:var(--mono)">够不着 ③</div>
+      <div style="font-weight:600;margin:.2rem 0">不能做事</div>
+      <div style="font-size:.88rem;color:var(--muted)">
+        它不能替你发消息、不能进数据库、不能点按钮。它只能「说」。
+      </div>
+    </div>
+  </div>
+
+  <div class="note">
+    <strong>关键一句话：</strong>大模型只会输出文字，它<strong>永远不会真的去执行</strong>任何东西。
+    这一点想通了，后面全通。
+  </div>
+</section>
+
+<!-- 3 -->
+<section>
+  <div class="kicker">03 · 给它一只手</div>
+  <h2>工具，就是一段别人替它写好的代码</h2>
+  <p>
+    你说「查一下北京天气」，它自己查不了。但如果有人提前写好一个函数叫
+    <code>查天气(城市)</code>，并且告诉它「有这么个东西，你想用就说一声」——
+    它就可以<strong>说</strong>：「我要用 查天气，城市=北京」。
+  </p>
+  <p>然后<strong>你的程序</strong>听到这句话，真的去查，再把结果塞回去给它。</p>
+
+  <div class="fig">
+    <svg viewBox="0 0 760 230" role="img" aria-label="模型说、程序做、结果回传">
+      <rect x="30" y="24" width="200" height="70" rx="10" class="s-node"/>
+      <text x="130" y="52" text-anchor="middle" class="s-t">大模型</text>
+      <text x="130" y="72" text-anchor="middle" class="s-tm">只会说，不会做</text>
+
+      <rect x="530" y="24" width="200" height="70" rx="10" class="s-act"/>
+      <text x="630" y="52" text-anchor="middle" class="s-t">你的程序</text>
+      <text x="630" y="72" text-anchor="middle" class="s-tm">真正去执行</text>
+
+      <!-- 说 -->
+      <path d="M234 50 H526" class="s-line-a" marker-end="url(#a2)"/>
+      <defs>
+        <marker id="a2" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+          <path d="M0 0 L10 5 L0 10 z" fill="rgba(97,218,251,.85)"/>
+        </marker>
+      </defs>
+      <rect x="286" y="26" width="190" height="26" rx="13" fill="#0d1220" stroke="rgba(97,218,251,.5)"/>
+      <text x="381" y="44" text-anchor="middle" class="s-tm">我要调用 查天气(北京)</text>
+
+      <!-- 做 -->
+      <path d="M630 94 V140" class="s-line" marker-end="url(#a3)"/>
+      <defs>
+        <marker id="a3" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+          <path d="M0 0 L10 5 L0 10 z" fill="rgba(255,255,255,.45)"/>
+        </marker>
+      </defs>
+      <rect x="500" y="140" width="260" height="62" rx="9" class="s-obs"/>
+      <text x="630" y="164" text-anchor="middle" class="s-t">真的去查了</text>
+      <text x="630" y="184" text-anchor="middle" class="s-tm">8 度，有小雨</text>
+
+      <!-- 回传 -->
+      <path d="M500 172 H130 V100" class="s-line-a" marker-end="url(#a2)"/>
+      <text x="300" y="192" class="s-tm">结果再塞回给它</text>
+    </svg>
+    <div class="cap">「说」和「做」是两个人干的：模型负责说，你的程序负责做</div>
+  </div>
+
+  <div class="note note--v">
+    <strong>最容易搞错的地方：</strong>不是模型去执行了工具，是<strong>你的程序</strong>执行了，
+    然后把结果又喂回给模型。模型全程只是在「说」。
+  </div>
+</section>
+
+<!-- 4 ★核心 -->
+<section>
+  <div class="kicker">04 · 核心</div>
+  <h2>于是就有了这三步：想 → 做 → 看</h2>
+  <p class="lead">下面是一段真实会发生的对话。点「下一步」，一句一句往下看。</p>
+
+  <div class="chat">
+    <div class="chat__hd">
+      <span class="chat__t">同一个问题，模型转了 <strong>两圈</strong>才回答</span>
+      <span class="chat__step" id="cstep">0 / 6</span>
+    </div>
+    <div class="chat__bd" id="chatbd">
+      <div class="line">
+        <span class="who who--you">你</span>
+        <span class="msg">明天北京要穿外套吗？</span>
+      </div>
+      <div class="line">
+        <span class="who who--think">想</span>
+        <span class="msg">
+          明天几度我不知道——我的知识停在被训练的那天。
+          我得查一下。<br/>
+          <span style="color:var(--dim);font-size:.85rem">（这一步只有文字，什么都没发生）</span>
+        </span>
+      </div>
+      <div class="line">
+        <span class="who who--act">做</span>
+        <span class="msg">
+          我要调用 <code>查天气(城市="北京", 日期="明天")</code><br/>
+          <span style="color:var(--dim);font-size:.85rem">（它只是在「说」这句话，还没人执行）</span>
+        </span>
+      </div>
+      <div class="line">
+        <span class="who who--obs">看</span>
+        <span class="msg">
+          你的程序真的去查了，把结果塞回来：<br/>
+          <code>{ 温度: 8, 下雨: true }</code>
+        </span>
+      </div>
+      <div class="line">
+        <span class="who who--think">想</span>
+        <span class="msg">
+          8 度，还下雨。这种天气只穿一件不够。
+          <span style="color:var(--dim);font-size:.85rem">（新一轮「想」，因为情况变了）</span>
+        </span>
+      </div>
+      <div class="line">
+        <span class="who who--you">你</span>
+        <span class="msg">
+          <strong>回答：</strong>明天北京 8 度还下雨，建议穿外套，记得带伞。
+          <span style="color:var(--dim);font-size:.85rem">（它终于能答了）</span>
+        </span>
+      </div>
+    </div>
+  </div>
+
+  <div class="ctrl">
+    <button class="btn btn--go" id="cnext">下一步 →</button>
+    <button class="btn" id="cprev">上一步</button>
+    <button class="btn" id="creset">重来</button>
+    <span class="ctrl__tip">紫色「想」、蓝色「做」、绿色「看」</span>
+  </div>
+
+  <h3>把这段对话折叠成一张图</h3>
+  <div class="fig">
+    <svg viewBox="0 0 700 250" role="img" aria-label="想 做 看 三步循环">
+      <defs>
+        <marker id="a4" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M0 0 L10 5 L0 10 z" fill="rgba(255,255,255,.5)"/>
+        </marker>
+      </defs>
+      <rect x="40" y="92" width="150" height="66" rx="12" class="s-think"/>
+      <text x="115" y="120" text-anchor="middle" class="s-t">① 想</text>
+      <text x="115" y="140" text-anchor="middle" class="s-tm">Thought</text>
+
+      <path d="M194 125 H266" class="s-line-a" marker-end="url(#a4)"/>
+
+      <rect x="270" y="92" width="160" height="66" rx="12" class="s-act"/>
+      <text x="350" y="120" text-anchor="middle" class="s-t">② 做</text>
+      <text x="350" y="140" text-anchor="middle" class="s-tm">Action · 工具调用</text>
+
+      <path d="M434 125 H506" class="s-line-a" marker-end="url(#a4)"/>
+
+      <rect x="510" y="92" width="150" height="66" rx="12" class="s-obs"/>
+      <text x="585" y="120" text-anchor="middle" class="s-t">③ 看</text>
+      <text x="585" y="140" text-anchor="middle" class="s-tm">Observation</text>
+
+      <!-- 回环 -->
+      <path d="M585 158 V202 H115 V162" class="s-line dash" marker-end="url(#a4)"/>
+      <text x="350" y="220" text-anchor="middle" class="s-tm">看到结果，再想一次</text>
+
+      <!-- 出口 -->
+      <path d="M115 88 V48 H350" class="s-line" marker-end="url(#a4)"/>
+      <text x="300" y="40" text-anchor="middle" class="s-tm">想清楚了，直接回答 → 结束</text>
+    </svg>
+    <div class="cap">这三个字母 T-A-O 转起来，就叫 Agent Loop（智能体循环）</div>
+  </div>
+
+  <div class="note note--g">
+    <strong>记住这三个词就行：</strong>
+    <span style="color:var(--think)">想</span>（Thought，我该怎么办）→
+    <span style="color:var(--act)">做</span>（Action，调用工具）→
+    <span style="color:var(--obs)">看</span>（Observation，结果回来了）。
+    然后回到「想」。
+  </div>
+</section>
+
+<!-- 5 -->
+<section>
+  <div class="kicker">05 · 为什么非要转圈</div>
+  <h2>只问一次，它只能编</h2>
+
+  <div class="vs">
+    <div class="vs__col" style="border-color:rgba(248,113,113,.35)">
+      <div class="vs__t" style="color:#f87171">❌ 不给工具、只问一次</div>
+      <div class="vs__d">
+        你问：明天穿外套吗？<br/>
+        它答：<em>建议看天气预报，一般早晚温差大…</em><br/><br/>
+        ——它说得很像样，但没有任何事实，全是套话。
+      </div>
+    </div>
+    <div class="vs__col" style="border-color:rgba(74,222,128,.35)">
+      <div class="vs__t" style="color:var(--obs)">✓ 给工具、让它转一圈</div>
+      <div class="vs__d">
+        它先说「我要查天气」→ 程序查到 8 度有雨 → 它再说<br/>
+        <em>明天 8 度有雨，穿外套带伞。</em><br/><br/>
+        ——这句话有依据，因为它看过真实数据。
+      </div>
+    </div>
+  </div>
+
+  <p>
+    循环的意义不在于「多跑几步」，而在于——
+    <strong>每一步都能拿到真实世界的反馈，然后根据反馈修正下一步。</strong>
+  </p>
+  <p>
+    一步做错不要紧，下一步它看到错误信息，就会换个做法。这就是为什么
+    Agent 比「一次问答」靠谱得多。
+  </p>
+</section>
+
+<!-- 6 -->
+<section>
+  <div class="kicker">06 · 什么时候停</div>
+  <h2>它不会永远转下去</h2>
+  <p>每个循环都必须有出口，否则会一直转、一直花钱。常见的出口有四个：</p>
+  <table>
+    <tr><th>出口</th><th>说人话</th></tr>
+    <tr><td>它给出最终答案</td><td>不再要求调工具，直接回答 → 正常结束</td></tr>
+    <tr><td>到了步数上限</td><td>比如最多转 10 圈，到点强制停 → 防止死循环</td></tr>
+    <tr><td>钱/时间用完了</td><td>token 或时长到顶，停下来</td></tr>
+    <tr><td>要你点头</td><td>涉及危险操作，暂停等人确认</td></tr>
+  </table>
+  <div class="note">
+    <strong>如果你以后要自己做 Agent：</strong>第一件事就是加上「最多转几圈」。
+    否则工具一直报错，它会不停重试，把额度烧光。
+  </div>
+</section>
+
+<!-- 7 -->
+<section>
+  <div class="kicker">07 · 别踩这三个坑</div>
+  <h2>初学最容易搞错的三件事</h2>
+
+  <div class="myth">
+    <div class="myth__i">✗</div>
+    <div>
+      <div class="myth__t">以为「模型自己执行了工具」</div>
+      <div class="myth__d">不是。模型只会输出一句「我要调用 X」。真正执行的是外面的程序。</div>
+    </div>
+  </div>
+  <div class="myth">
+    <div class="myth__i">✗</div>
+    <div>
+      <div class="myth__t">以为「模型记得刚才说过的话」</div>
+      <div class="myth__d">
+        它每次都是失忆的。所谓记得，是程序把前面的对话<strong>重新贴一遍</strong>给它。
+        所以聊得越久，越贵、越容易忘掉最早的内容。
+      </div>
+    </div>
+  </div>
+  <div class="myth">
+    <div class="myth__i">✗</div>
+    <div>
+      <div class="myth__t">以为「工具越多越聪明」</div>
+      <div class="myth__d">
+        工具太多它会挑错。通常五六个说得很清楚的工具，比三十个含糊的工具好用得多。
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 8 -->
+<section>
+  <div class="kicker">08 · 换个话题：React 是什么</div>
+  <h2>同样是「让它自己更新」</h2>
+  <p>
+    你已经理解了 Agent 的循环。现在看 React，它是同一个思路用在<strong>画面上</strong>。
+  </p>
+  <p>
+    以前写网页：数据变了，你要<strong>手动</strong>去改页面上的那一行字。
+    现在用 React：你只描述「数据是多少时，页面长什么样」，数据一变，
+    它自己重新算一遍、自己改。
+  </p>
+
+  <div class="fig">
+    <svg viewBox="0 0 760 200" role="img" aria-label="数据变了 React 自动更新画面">
+      <rect x="30" y="60" width="180" height="70" rx="10" class="s-act"/>
+      <text x="120" y="88" text-anchor="middle" class="s-t">数据</text>
+      <text x="120" y="108" text-anchor="middle" class="s-tm">count = 3</text>
+
+      <path d="M214 95 H300" class="s-line-a" marker-end="url(#a5)"/>
+      <defs>
+        <marker id="a5" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+          <path d="M0 0 L10 5 L0 10 z" fill="rgba(97,218,251,.85)"/>
+        </marker>
+      </defs>
+
+      <rect x="300" y="48" width="180" height="94" rx="12" class="s-node"/>
+      <text x="390" y="82" text-anchor="middle" class="s-t">你写的描述</text>
+      <text x="390" y="104" text-anchor="middle" class="s-tm">"显示 count 这个数"</text>
+      <text x="390" y="124" text-anchor="middle" class="s-tm">（不用管怎么改）</text>
+
+      <path d="M484 95 H570" class="s-line-a" marker-end="url(#a5)"/>
+
+      <rect x="570" y="60" width="170" height="70" rx="10" class="s-obs"/>
+      <text x="655" y="88" text-anchor="middle" class="s-t">画面</text>
+      <text x="655" y="108" text-anchor="middle" class="s-tm">真的变成 3</text>
+
+      <path d="M655 134 V172 H120 V134" class="s-line dash" marker-end="url(#a5)"/>
+      <text x="380" y="190" text-anchor="middle" class="s-tm">数据再变 → 再算一遍 → 再更新</text>
+    </svg>
+    <div class="cap">React 的循环：数据变 → 重新算画面 → 更新 → 等下次变化</div>
+  </div>
+
+  <div class="vs">
+    <div class="vs__col">
+      <div class="vs__t" style="color:var(--act)">React 的循环</div>
+      <div class="vs__d">
+        数据变了 → 重新算画面 → 更新屏幕<br/>
+        <span style="color:var(--dim)">转的圈，是「数据」</span>
+      </div>
+    </div>
+    <div class="vs__col">
+      <div class="vs__t" style="color:var(--think)">Agent 的循环</div>
+      <div class="vs__d">
+        想到要查东西 → 查 → 看到结果 → 再想<br/>
+        <span style="color:var(--dim)">转的圈，是「认知」</span>
+      </div>
+    </div>
+  </div>
+
+  <p>两个都是「让程序自己转圈、自己更新」，只是一个转在屏幕上，一个转在脑子里。</p>
+</section>
+
+<!-- 9 -->
+<section>
+  <div class="kicker">09 · 收个尾</div>
+  <h2>你现在应该能回答这三个问题</h2>
+  <div class="card">
+    <p style="margin:.4rem 0"><span class="num" style="background:rgba(167,139,250,.2);color:var(--think)">1</span>
+      模型说「我要调用查天气」的时候，到底谁去查了？</p>
+    <p style="margin:.4rem 0"><span class="num" style="background:rgba(97,218,251,.2);color:var(--act)">2</span>
+      为什么一定要转第二圈，不能让它在第一圈就回答？</p>
+    <p style="margin:.4rem 0"><span class="num" style="background:rgba(74,222,128,.2);color:var(--obs)">3</span>
+      如果一直转个不停，是哪一环出了问题？</p>
+  </div>
+  <p class="lead" style="margin-top:1.2rem">
+    答得上来，这一课就过关了。答不上来也没关系——回到第 4 节，把那段对话再看一遍。
+  </p>
+  <div class="note note--v">
+    <strong>下一课可以学什么：</strong>等你把这三步用熟，再去查「ReAct」「工具调用格式」「上下文管理」这些词，
+    它们都只是这三步的细节展开，不是新东西。
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    大模型的下一个问题：它怎么「动手」？<br/>
+    纯静态页 · 无第三方依赖 · 图表全部为内联 SVG
+  </div>
+</footer>
+
+<script>
+(function(){
+  var lines = document.querySelectorAll('#chatbd .line');
+  var stepEl = document.getElementById('cstep');
+  var i = 1;                     // 初始先露出「你」的提问
+
+  function paint(){
+    for (var k = 0; k < lines.length; k++){
+      if (k < i) lines[k].classList.add('on');
+      else lines[k].classList.remove('on');
+    }
+    stepEl.textContent = i + ' / ' + lines.length;
+  }
+
+  document.getElementById('cnext').onclick = function(){
+    if (i < lines.length) i++;
+    paint();
+  };
+  document.getElementById('cprev').onclick = function(){
+    if (i > 0) i--;
+    paint();
+  };
+  document.getElementById('creset').onclick = function(){
+    i = 1; paint();
+  };
+
+  paint();
+})();
+</script>
+
+</body>
+</html>
